@@ -1,0 +1,293 @@
+diff --git a/gradle.properties b/gradle.properties
+index 46bb08d..2db1a00 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -7,23 +7,23 @@ group=com.dwinovo.numen
+ java_version=21
+ 
+ # Common
+-minecraft_version=1.21.4
++minecraft_version=1.21.3
+ mod_name=Numen
+ mod_author=dwinovo
+ license=LGPL-3.0-only
+ credits=
+ description=Numen is your personal agent in Minecraft. It lives in the game as a mod, continually explores the Minecraft world, makes its own decisions, and takes action to get tasks done.
+-minecraft_version_range=[1.21.4, 1.21.5)
++minecraft_version_range=[1.21.3, 1.21.4)
+ ## This is the version of minecraft that the 'common' project uses, you can find a list of all versions here
+ ## https://projects.neoforged.net/neoforged/neoform
+-neo_form_version=1.21.4-20241203.161809
++neo_form_version=1.21.3-20241023.131943
+ 
+ # Fabric, see https://fabricmc.net/develop/ for new versions
+-fabric_version=0.117.0+1.21.4
++fabric_version=0.114.1+1.21.3
+ fabric_loader_version=0.18.1
+ 
+ # NeoForge, see https://projects.neoforged.net/neoforged/neoforge for new versions
+-neoforge_version=21.4.123
++neoforge_version=21.3.100
+ neoforge_loader_version_range=[4,)
+ 
+ # Markdown in chat bubbles (ui module); shipped inside the loader jars of Numen API.
+@@ -51,7 +51,7 @@ local_maven_url=build/local-maven
+ curios_version=10.0.1+1.21.4
+ # Litematica 联动(Fabric 上是 Litematica,NeoForge 上是 Forgematica)。Litematica 与它的库 MaLiLib 是纯客户端模组,发布物是 Yarn 名,
+ # LGPL-3.0;只作编译期依赖,Loom 替本模块把它们重映射成 Mojang 名。masa 的 maven 上 1.21.4 这一条线各只有一个构建。
+-litematica_version=0.21.7
+-malilib_version=0.23.5
++litematica_version=0.20.9
++malilib_version=0.22.8
+ # JEI 联动。JEI 只在玩家的客户端上跑,联动只对着它的公共 API 编译(MIT);1.21.4 的 JEI 只有 NeoForge 构建,所以只接在 NeoForge 上。
+ jei_version=20.0.0.4
+diff --git a/numen-api/common/src/client/java/com/dwinovo/numen/api/client/ui/mc/VectorTextures.java b/numen-api/common/src/client/java/com/dwinovo/numen/api/client/ui/mc/VectorTextures.java
+index 5c05689..cd32234 100644
+--- a/numen-api/common/src/client/java/com/dwinovo/numen/api/client/ui/mc/VectorTextures.java
++++ b/numen-api/common/src/client/java/com/dwinovo/numen/api/client/ui/mc/VectorTextures.java
+@@ -7,10 +7,13 @@ import com.dwinovo.numen.api.client.ui.svg.RoundRectRaster;
+ import com.dwinovo.numen.api.client.ui.svg.SvgIcon;
+ import com.dwinovo.numen.api.client.ui.svg.SvgRaster;
+ import com.mojang.blaze3d.platform.NativeImage;
++import com.mojang.blaze3d.systems.RenderSystem;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.renderer.texture.DynamicTexture;
+ import net.minecraft.client.renderer.texture.TextureManager;
+ import net.minecraft.resources.ResourceLocation;
++import org.lwjgl.opengl.GL11;
++import org.lwjgl.opengl.GL12;
+ 
+ import java.io.IOException;
+ import java.io.InputStream;
+@@ -133,7 +136,9 @@ public final class VectorTextures {
+         DynamicTexture texture = new DynamicTexture(image);
+         texture.setFilter(true, false);
+         // 线性采样不许在贴图边缘读到对面:夹在边上
+-        texture.setClamp(true);
++        texture.bind();
++        RenderSystem.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
++        RenderSystem.texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Constants.MOD_ID, "vector/" + (serial++));
+         tm.register(id, texture);
+         Baked baked = new Baked(id, r.w());
+diff --git a/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/ClientPackets.java b/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/ClientPackets.java
+index c4b7f7a..e3b917b 100644
+--- a/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/ClientPackets.java
++++ b/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/ClientPackets.java
+@@ -17,7 +17,6 @@ import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+ import net.minecraft.network.protocol.game.ServerboundPlayerAbilitiesPacket;
+ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+-import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+ import net.minecraft.network.protocol.game.ServerboundRenameItemPacket;
+ import net.minecraft.network.protocol.game.ServerboundSelectTradePacket;
+ import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+@@ -69,11 +68,6 @@ public final class ClientPackets {
+         body.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(id));
+     }
+ 
+-    /** 报"世界加载好了":服务端开始给她发区块后,客户端加载完就发这个,在这之前服务端不收她的动作包。 */
+-    public void playerLoaded() {
+-        body.connection.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+-    }
+-
+     /** 玩家动作:挖掘的开始、中止、完成,松开右键,丢东西,主副手交换。{@code sequence} 是挖掘方块动作的序号,别的动作为 0。 */
+     public void playerAction(ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction face, int sequence) {
+         body.connection.handlePlayerAction(new ServerboundPlayerActionPacket(action, pos, face, sequence));
+diff --git a/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/FakeClient.java b/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/FakeClient.java
+index 25468fc..22fb858 100644
+--- a/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/FakeClient.java
++++ b/numen-api/common/src/main/java/com/dwinovo/numen/api/entity/FakeClient.java
+@@ -76,14 +76,6 @@ public final class FakeClient {
+      */
+     private int awaitingTeleport = -1;
+ 
+-    /**
+-     * 服务端说了"开始加载区块",在等客户端报"加载好了"。{@code ServerPlayer.hasClientLoaded()} 为假时服务端不收她的任何动作包
+-     * (挖、放、用、玩家指令),她也不受伤;真客户端加载完世界就发 {@code ServerboundPlayerLoadedPacket},没人替她发就要等原版 60 刻的
+-     * 兜底计时。她没有世界要加载:加入与重生这两条原版流程一走完就报({@link #arrived}、{@link #respawn}),她一到就能动手、也能挨打,
+-     * 和没有这道门的版本一样;换维度这类流程中途发来的,和传送编号一样晚一刻回({@link #answer})。
+-     */
+-    private boolean awaitingLoaded;
+-
+     /** 服务端对她说的话,折叠后交成事件。 */
+     private final ServerMessages messages;
+ 
+@@ -118,8 +110,6 @@ public final class FakeClient {
+     NumenPlayer respawn() {
+         ServerGamePacketListenerImpl connection = player.connection;
+         player.packets().respawn();
+-        // 重生流程走完、连接已换上新身体,这时报"加载好了"落在新身体上
+-        answerLoaded();
+         return (NumenPlayer) connection.getPlayer();
+     }
+ 
+@@ -131,9 +121,6 @@ public final class FakeClient {
+     public void onOutbound(Packet<?> packet) {
+         if (packet instanceof ClientboundPlayerPositionPacket teleport) {
+             awaitingTeleport = teleport.id();
+-        } else if (packet instanceof ClientboundGameEventPacket event
+-                && event.getEvent() == ClientboundGameEventPacket.LEVEL_CHUNKS_LOAD_START) {
+-            awaitingLoaded = true;
+         } else if (packet instanceof ClientboundGameEventPacket event && event.getEvent() == ClientboundGameEventPacket.WIN_GAME) {
+             Companions.awaitRespawnClick(player);   // 服务端叫她的客户端去看通关字幕,原版等看完后的"重生"点击
+         } else if (packet instanceof ClientboundSystemChatPacket said) {
+@@ -150,7 +137,6 @@ public final class FakeClient {
+     /** 她到达了:从这一刻起,服务端对她说的话才交给大脑。{@link CompanionFactory} 在到达的加入步骤做完时调。 */
+     void arrived() {
+         arrived = true;
+-        answerLoaded();
+     }
+ 
+     /**
+@@ -182,18 +168,9 @@ public final class FakeClient {
+         messages.heard(text, overlay, player.server.getTickCount());
+     }
+ 
+-    /** 服务端在等"加载好了"就报。 */
+-    private void answerLoaded() {
+-        if (awaitingLoaded) {
+-            awaitingLoaded = false;
+-            player.packets().playerLoaded();
+-        }
+-    }
+-
+     /** 每刻一次:把攒下的回执交还服务端,剩下的全由原版自己做;折叠窗口到了的话交出去。 */
+     public void answer() {
+         messages.tick(player.server.getTickCount());
+-        answerLoaded();
+         if (awaitingTeleport < 0) {
+             return;
+         }
+diff --git a/numen-api/fabric/src/main/resources/fabric.mod.json b/numen-api/fabric/src/main/resources/fabric.mod.json
+index 30b0b78..b05f85c 100644
+--- a/numen-api/fabric/src/main/resources/fabric.mod.json
++++ b/numen-api/fabric/src/main/resources/fabric.mod.json
+@@ -34,8 +34,7 @@
+     "depends": {
+         "fabricloader": ">=${fabric_loader_version}",
+         "fabric-api": "*",
+-        "minecraft": "~${minecraft_version}",
++        "minecraft": "=${minecraft_version}",
+         "java": ">=${java_version}"
+     }
+ }
+-  
+\ No newline at end of file
+diff --git a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/CraftOps.java b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/CraftOps.java
+index 2a2e666..19b8621 100644
+--- a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/CraftOps.java
++++ b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/CraftOps.java
+@@ -272,7 +272,7 @@ public final class CraftOps {
+ 
+     /** The recipe's non-empty ingredients — the per-craft shopping list. */
+     private static List<Ingredient> ingredientsOf(CraftingRecipe recipe) {
+-        return recipe.placementInfo().ingredients().stream().filter(i -> !i.isEmpty()).toList();
++        return recipe.placementInfo().ingredients().stream().filter(i -> !i.items().isEmpty()).toList();
+     }
+ 
+     private static boolean fits(CraftingRecipe recipe, int w, int h) {
+@@ -291,7 +291,7 @@ public final class CraftOps {
+             for (int r = 0; r < h; r++) {
+                 for (int c = 0; c < w; c++) {
+                     Ingredient ing = cells.get(r * w + c).orElse(null);
+-                    if (ing != null && !ing.isEmpty()) {
++                    if (ing != null && !ing.items().isEmpty()) {
+                         out.add(new Placement(r * gridW + c, ing));
+                     }
+                 }
+@@ -299,7 +299,7 @@ public final class CraftOps {
+         } else {
+             int pos = 0;
+             for (Ingredient ing : recipe.placementInfo().ingredients()) {
+-                if (!ing.isEmpty()) {
++                if (!ing.items().isEmpty()) {
+                     out.add(new Placement(pos++, ing));
+                 }
+             }
+@@ -311,7 +311,7 @@ public final class CraftOps {
+     private static Item pickItem(Ingredient ing, Map<Item, Integer> pool) {
+         Item best = null;
+         int bestN = 0;
+-        for (Item item : ing.items().map(Holder::value).toList()) {
++        for (Item item : ing.items().stream().map(Holder::value).toList()) {
+             int n = pool.getOrDefault(item, 0);
+             if (n > bestN) {
+                 best = item;
+@@ -363,7 +363,7 @@ public final class CraftOps {
+         for (Map.Entry<String, int[]> e : tally.entrySet()) {
+             int need = e.getValue()[0];
+             int have = 0;
+-            for (Item item : rep.get(e.getKey()).items().map(Holder::value).toList()) {
++            for (Item item : rep.get(e.getKey()).items().stream().map(Holder::value).toList()) {
+                 have += pool.getOrDefault(item, 0);
+             }
+             if (have < need) {
+diff --git a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/RecipeBook.java b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/RecipeBook.java
+index 6a1cf46..626016b 100644
+--- a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/RecipeBook.java
++++ b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/RecipeBook.java
+@@ -119,7 +119,7 @@ public final class RecipeBook {
+                 } else if (r instanceof SmithingRecipe) {
+                     described.add(row(holder, r, result, List.of(), Optional.empty()));
+                 } else {
+-                    skeletons.add(row(holder, r, result, r.placementInfo().ingredients().stream().filter(i -> !i.isEmpty())
++                    skeletons.add(row(holder, r, result, r.placementInfo().ingredients().stream().filter(i -> !i.items().isEmpty())
+                             .map(RecipeBook::describeIngredient).toList(), Optional.empty()));
+                 }
+             } catch (RuntimeException broken) {
+@@ -146,7 +146,7 @@ public final class RecipeBook {
+      * 种只列前几种、记下还有几种)——免得一类料把模型引到某一种具体的东西上。合成缺料时说缺什么用的是同一套叫法。
+      */
+     static String describeIngredient(Ingredient ing) {
+-        List<String> paths = ing.items()
++        List<String> paths = ing.items().stream()
+                 .map(item -> BuiltInRegistries.ITEM.getKey(item.value()).getPath())
+                 .distinct()
+                 .toList();
+diff --git a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/shape/Generators.java b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/shape/Generators.java
+index c6bec37..21b0733 100644
+--- a/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/shape/Generators.java
++++ b/plugins/minecraft/common/src/main/java/com/dwinovo/numen/plugins/minecraft/tools/shape/Generators.java
+@@ -139,7 +139,7 @@ final class Generators {
+         boolean placed;
+         try {
+             placed = recorded.attempt(() -> {
+-                StructureStart start = structure.value().generate(structure, level.dimension(),
++                StructureStart start = structure.value().generate(
+                         level.registryAccess(), generator, generator.getBiomeSource(), level.getChunkSource().randomState(),
+                         level.getStructureManager(), level.getSeed(), chunkPos, 0, view, biome -> true);
+                 if (!start.isValid()) {
+diff --git a/plugins/minecraft/fabric/src/main/resources/fabric.mod.json b/plugins/minecraft/fabric/src/main/resources/fabric.mod.json
+index 286d783..cf79daf 100644
+--- a/plugins/minecraft/fabric/src/main/resources/fabric.mod.json
++++ b/plugins/minecraft/fabric/src/main/resources/fabric.mod.json
+@@ -36,7 +36,7 @@
+         "fabricloader": ">=${fabric_loader_version}",
+         "fabric-api": "*",
+         "numen": "*",
+-        "minecraft": "~${minecraft_version}",
++        "minecraft": "=${minecraft_version}",
+         "java": ">=${java_version}"
+     }
+ }
+diff --git a/plugins/minecraft/pathing/src/gametest/java/com/dwinovo/numen/plugins/minecraft/pathing/gametest/TestBody.java b/plugins/minecraft/pathing/src/gametest/java/com/dwinovo/numen/plugins/minecraft/pathing/gametest/TestBody.java
+index ce05f3e..5817e52 100644
+--- a/plugins/minecraft/pathing/src/gametest/java/com/dwinovo/numen/plugins/minecraft/pathing/gametest/TestBody.java
++++ b/plugins/minecraft/pathing/src/gametest/java/com/dwinovo/numen/plugins/minecraft/pathing/gametest/TestBody.java
+@@ -1,6 +1,5 @@
+ package com.dwinovo.numen.plugins.minecraft.pathing.gametest;
+ 
+-import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
+ import java.util.EnumSet;
+ import java.util.List;
+ import java.util.UUID;
+@@ -70,8 +69,6 @@ final class TestBody extends ServerPlayer implements Body {
+         // 连接认得这个监听器(原版放玩家进来时也这么设):断开时才会通知它,挂在连接上的东西才跟着收场
+         body.wire.setupInboundProtocol(
+                 GameProtocols.SERVERBOUND_TEMPLATE.bind(RegistryFriendlyByteBuf.decorator(server.registryAccess())), listener);
+-        // 没有客户端要加载世界:当场报"加载好了"(1.21.2 起服务端在这之前不收动作包、玩家也不受伤)
+-        listener.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
+         body.moveTo(x, y, z, 0, 0);
+         server.getPlayerList().broadcastAll(
+                 new ClientboundPlayerInfoUpdatePacket(EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER), List.of(body)));
