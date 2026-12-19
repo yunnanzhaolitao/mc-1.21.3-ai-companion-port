@@ -1,0 +1,243 @@
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/capability/ModelInfoCapability.java b/common/src/main/java/com/elfmcys/yesstevemodel/capability/ModelInfoCapability.java
+index 51bb719..bab6b28 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/capability/ModelInfoCapability.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/capability/ModelInfoCapability.java
+@@ -216,7 +216,8 @@ public class ModelInfoCapability {
+         if (this.selectTexture.length() > 4 && this.selectTexture.toLowerCase().endsWith(".png")) {
+             this.selectTexture = this.selectTexture.substring(0, this.selectTexture.length() - 4);
+         }
+-        this.mandatory = compoundTag.getBoolean("mandatory");
++        this.mandatory = compoundTag.getBoolean("mandatory");
++        markDirty();
+         this.disabled = compoundTag.getBoolean("disabled");
+         this.molangStorage.clear();
+         CompoundTag compound = compoundTag.getCompound("molang_storage");
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/client/input/PlayerModelToggleKey.java b/common/src/main/java/com/elfmcys/yesstevemodel/client/input/PlayerModelToggleKey.java
+index 61f1b9a..859aa98 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/client/input/PlayerModelToggleKey.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/client/input/PlayerModelToggleKey.java
+@@ -18,7 +18,7 @@ import rip.ysm.api.client.KeyMappingFactory;
+ 
+ public final class PlayerModelToggleKey {
+ 
+-    public static final KeyMapping KEY_MAPPING = KeyMappingFactory.createInGameAlt("key.yes_steve_model.player_model.desc", InputConstants.Type.KEYSYM, 89, "key.category.yes_steve_model");
++    public static final KeyMapping KEY_MAPPING = KeyMappingFactory.createInGameAlt("key.yes_steve_model.player_model.desc", InputConstants.Type.KEYSYM, org.lwjgl.glfw.GLFW.GLFW_KEY_F8, "key.category.yes_steve_model");
+ 
+     private PlayerModelToggleKey() {
+     }
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/client/renderer/RendererManager.java b/common/src/main/java/com/elfmcys/yesstevemodel/client/renderer/RendererManager.java
+index 0180fc6..2bf12a2 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/client/renderer/RendererManager.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/client/renderer/RendererManager.java
+@@ -48,12 +48,12 @@ public class RendererManager {
+         EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+         EntityRendererProvider.Context context = new EntityRendererProvider.Context(
+                 entityRenderDispatcher,
+-                Minecraft.getInstance().getItemModelResolver(),
++                Minecraft.getInstance().getItemRenderer(),
+                 Minecraft.getInstance().getMapRenderer(),
+                 Minecraft.getInstance().getBlockRenderer(),
+                 resourceManager,
+                 Minecraft.getInstance().getEntityModels(),
+-                ((EntityRenderDispatcherAccessor) Minecraft.getInstance().getEntityRenderDispatcher()).getEquipmentAssetManager(),
++                ((EntityRenderDispatcherAccessor) Minecraft.getInstance().getEntityRenderDispatcher()).getEquipmentModels(),
+                 Minecraft.getInstance().font
+         );
+         playerRenderer = new CustomPlayerRenderer(context);
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/client/texture/OuterFileTexture.java b/common/src/main/java/com/elfmcys/yesstevemodel/client/texture/OuterFileTexture.java
+index 716a0a5..e1bb2f4 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/client/texture/OuterFileTexture.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/client/texture/OuterFileTexture.java
+@@ -31,6 +31,11 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
+         }
+     }
+ 
++    @Override
++    public void load(ResourceManager resourceManager) {
++        load();
++    }
++
+     public void doLoad() {
+         try {
+             NativeImage imageIn = NativeImage.read(new ByteArrayInputStream(data));
+@@ -38,9 +43,8 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
+             int height = imageIn.getHeight();
+             TextureUtil.prepareImage(this.getId(), 0, width, height);
+             // use GL_NEAREST
+-            this.setFilter(net.minecraft.util.TriState.FALSE, false);
+-            this.setClamp(false);
+-            imageIn.upload(0, 0, 0, 0, 0, width, height, true);
++            this.setFilter(false, false);
++            imageIn.upload(0, 0, 0, 0, 0, width, height, false, true);
+         } catch (IOException e) {
+             e.printStackTrace();
+         }
+@@ -53,4 +57,4 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
+     public Map<ShadersTextureType, ? extends AbstractTexture> getSuffixTextures() {
+         return this.suffixTextures;
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/mixin/client/EntityRenderDispatcherAccessor.java b/common/src/main/java/com/elfmcys/yesstevemodel/mixin/client/EntityRenderDispatcherAccessor.java
+index 1e3ac2a..0645d41 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/mixin/client/EntityRenderDispatcherAccessor.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/mixin/client/EntityRenderDispatcherAccessor.java
+@@ -1,7 +1,7 @@
+ package com.elfmcys.yesstevemodel.mixin.client;
+ 
+ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+-import net.minecraft.client.resources.model.EquipmentAssetManager;
++import net.minecraft.client.resources.model.EquipmentModelSet;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.gen.Accessor;
+ 
+@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
+ @Mixin(EntityRenderDispatcher.class)
+ public interface EntityRenderDispatcherAccessor {
+ 
+-    @Accessor("equipmentAssets")
+-    EquipmentAssetManager getEquipmentAssetManager();
++    @Accessor("equipmentModels")
++    EquipmentModelSet getEquipmentModels();
+ 
+ }
+diff --git a/common/src/main/java/com/elfmcys/yesstevemodel/network/message/C2SVersionCheckPacket.java b/common/src/main/java/com/elfmcys/yesstevemodel/network/message/C2SVersionCheckPacket.java
+index e5882ca..adbb7bb 100644
+--- a/common/src/main/java/com/elfmcys/yesstevemodel/network/message/C2SVersionCheckPacket.java
++++ b/common/src/main/java/com/elfmcys/yesstevemodel/network/message/C2SVersionCheckPacket.java
+@@ -43,7 +43,12 @@ public class C2SVersionCheckPacket {
+             StarModelsCapability.get(sender).ifPresent(cap -> {
+                 NetworkHandler.sendToClientPlayer(new S2CSyncStarModelsPacket(cap.getStarModels()), sender);
+             });
+-            ServerModelManager.requestPlayerAuth(sender, null);
++            ServerModelManager.requestPlayerAuth(sender, null);
++            // The joining client may have missed the saved model of a server-only player.
++            for (ServerPlayer player : sender.getServer().getPlayerList().getPlayers()) {
++                ModelInfoCapability.get(player).filter(ModelInfoCapability::isMandatory)
++                        .ifPresent(ModelInfoCapability::markDirty);
++            }
+         }
+     }
+ }
+\ No newline at end of file
+diff --git a/common/src/main/resources/LICENSE-OpenYSM.txt b/common/src/main/resources/LICENSE-OpenYSM.txt
+new file mode 100644
+index 0000000..155f1c2
+--- /dev/null
++++ b/common/src/main/resources/LICENSE-OpenYSM.txt
+@@ -0,0 +1,21 @@
++The MIT License (MIT)
++
++Copyright (c) 2026 OpenYSM
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in
++all copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++THE SOFTWARE.
+diff --git a/fabric/src/main/java/com/elfmcys/yesstevemodel/fabric/YesSteveModelFabric.java b/fabric/src/main/java/com/elfmcys/yesstevemodel/fabric/YesSteveModelFabric.java
+index b70a3f1..26ea9bb 100644
+--- a/fabric/src/main/java/com/elfmcys/yesstevemodel/fabric/YesSteveModelFabric.java
++++ b/fabric/src/main/java/com/elfmcys/yesstevemodel/fabric/YesSteveModelFabric.java
+@@ -1,11 +1,27 @@
+ package com.elfmcys.yesstevemodel.fabric;
+ 
+ import com.elfmcys.yesstevemodel.YesSteveModel;
+-import net.fabricmc.api.ModInitializer;
++import net.fabricmc.api.ModInitializer;
++import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
++import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
++import net.minecraft.server.level.ServerPlayer;
++import com.elfmcys.yesstevemodel.capability.ModelInfoCapability;
++import com.elfmcys.yesstevemodel.network.NetworkHandler;
+ 
+ public final class YesSteveModelFabric implements ModInitializer {
+     @Override
+     public void onInitialize() {
+-        YesSteveModel.init();
++        YesSteveModel.init();
++        EntityTrackingEvents.START_TRACKING.register((entity, viewer) -> {
++            if (!(entity instanceof ServerPlayer player) || !YesSteveModel.isAvailable()
++                    || !ServerPlayNetworking.canSend(viewer, NetworkHandler.CHANNEL_ID)) {
++                return;
++            }
++            ModelInfoCapability.get(player).ifPresent(cap -> {
++                if (cap.isMandatory() || NetworkHandler.isPlayerConnected(player)) {
++                    cap.createSyncMessage(player, true).ifPresent(message -> NetworkHandler.sendToClientPlayer(message, viewer));
++                }
++            });
++        });
+     }
+ }
+diff --git a/fabric/src/main/resources/fabric.mod.json b/fabric/src/main/resources/fabric.mod.json
+index f7a60d2..190b1da 100644
+--- a/fabric/src/main/resources/fabric.mod.json
++++ b/fabric/src/main/resources/fabric.mod.json
+@@ -2,11 +2,11 @@
+   "schemaVersion": 1,
+   "id": "yes_steve_model",
+   "version": "${version}",
+-  "name": "Yes Steve Model",
++  "name": "OpenYSM (1.21.3 compatibility port)",
+   "description": "",
+   "authors": ["TartaricAcid"],
+   "contact": {
+-    "homepage": ""  },
++    "homepage": "https://github.com/IzumiiKonata/OpenYSM-Updated", "sources": "https://github.com/IzumiiKonata/OpenYSM-Updated/tree/eac8b4f70824b582b8419d0ff942f559d409cb2c"  },
+   "license": "MIT",
+   "icon": "assets/yes_steve_model/icon.png",
+   "environment": "*",
+@@ -27,7 +27,7 @@
+   ],
+   "depends": {
+     "fabricloader": ">=0.16.10",
+-    "minecraft": "~1.21.4",
++    "minecraft": "=1.21.3",
+     "java": ">=21"
+   },
+   "suggests": {
+diff --git a/gradle.properties b/gradle.properties
+index 80aebf6..566e8cd 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -9,11 +9,11 @@ archives_name = openysm
+ enabled_platforms = fabric
+ 
+ # Minecraft properties
+-minecraft_version = 1.21.4
++minecraft_version = 1.21.3
+ 
+ # Dependencies
+-fabric_loader_version = 0.16.10
+-fabric_api_version = 0.119.4+1.21.4
+-forge_config_api_port_version = v21.4.3-1.21.4-Fabric
+-architectury_api_version = 15.0.3
++fabric_loader_version = 0.18.1
++fabric_api_version = 0.114.1+1.21.3
++forge_config_api_port_version = NYPJWyPs
++architectury_api_version = 14.0.4
+ cardinal_components_version = 6.2.2
+diff --git a/settings.gradle b/settings.gradle
+index 1f025b8..8ded6af 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -1,5 +1,6 @@
+ pluginManagement {
+     repositories {
++        mavenCentral()
+         maven { url "https://maven.fabricmc.net/" }
+         maven { url "https://maven.architectury.dev/" }
+         // architectury-loom 自身的工具链依赖（mcinjector、DiffPatch 等）发布在 Forge maven，构建 Fabric 也需要。
